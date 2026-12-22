@@ -10,7 +10,17 @@ import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 export const DEFAULTS = {
   color: "#2cf27f", glow: 0.75, glowSize: 0.45, nodeSize: 1.15, links: 1.4, rings: 1, beads: 420, beadSpeed: 1, comets: true,
   spin: 0.3, pulse: true, stars: true, clouds: true, labels: true, quality: "high", saveGpu: true, motion: "auto",
+  folderDepth: 1, noteLabels: "off", labelSize: 1,
 };
+// Folder grouping is independent of the actual vault structure.
+export function normalizeFolderDepth(value) {
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.min(5, Math.max(1, Math.round(n))) : 1;
+}
+export function folderGroup(path, depth = 1) {
+  const folders = path.split("/").slice(0, -1);
+  return folders.length ? folders.slice(0, normalizeFolderDepth(depth)).join("/") : "Home";
+}
 const HINT = "Left drag to spin any way · right drag to move · scroll to zoom · click a note to open it";
 const HINT_TOUCH = "Drag to spin · pinch to zoom · tap a note to open it";
 const HINT_STILL = "Your system asks for reduced motion, so Nebula holds still · set Motion to On in Customize to animate it";
@@ -128,6 +138,9 @@ export class Constellation {
   constructor(el, data, opts = {}) {
     this.el = el; this.opts = opts; this.data = data;
     this.s = Object.assign({}, DEFAULTS, opts.settings || {});
+    this.s.folderDepth = normalizeFolderDepth(this.s.folderDepth);
+    if (!["off", "zoom", "always"].includes(this.s.noteLabels)) this.s.noteLabels = "off";
+    this.s.labelSize = Math.min(1.6, Math.max(0.7, Number(this.s.labelSize) || 1));
     // Use the window that owns the view, so a Nebula tab moved to a popout window keeps animating.
     this.doc = el.ownerDocument || document; this.win = this.doc.defaultView || window;
     this.mq = typeof this.win.matchMedia === "function" ? this.win.matchMedia("(prefers-reduced-motion: reduce)") : null;
@@ -322,7 +335,9 @@ export class Constellation {
   _ui() {
     const mk = (cls, parent = this.root, tag = "div") => { const e = document.createElement(tag); e.className = cls; parent.appendChild(e); return e; };
     this.labelLayer = mk("nebula-labels");
-    this.hubLabels = this.groupInfo.map((g) => { const e = mk("nebula-label", this.labelLayer); mk("", e, "b").textContent = g.name; mk("", e, "span").textContent = `${g.count} notes`; e.addEventListener("click", () => this.focusSlot(g.slot)); return e; });
+    this.hubLabels = this.groupInfo.map((g) => { const e = mk("nebula-label", this.labelLayer); mk("", e, "b").textContent = g.name.split("/").pop(); e.title = g.name; mk("", e, "span").textContent = `${g.count} notes`; e.addEventListener("click", () => this.focusSlot(g.slot)); return e; });
+    this.noteLabelLayer = mk("nebula-note-labels");
+    this.noteLabelNodes = new Map();
     this.tip = mk("nebula-tip"); this.tip.classList.add("is-hidden");
     mk("nebula-hud").textContent = `${this.data.notes.length.toLocaleString()} notes · ${this.groupInfo.length} rings · ${this.edges.length.toLocaleString()} links`;
     this.fpsEl = mk("nebula-fps");
@@ -345,7 +360,7 @@ export class Constellation {
     const slider = (label, key, min, max, step) => {
       const r = row(label), inp = mk("nebula-range", r, "input"), out = mk("nebula-val", r, "span");
       Object.assign(inp, { type: "range", min, max, step, value: this.s[key] });
-      const show = () => (out.textContent = key === "beads" ? String(Math.round(this.s[key])) : (+this.s[key]).toFixed(2));
+      const show = () => (out.textContent = ["beads", "folderDepth"].includes(key) ? String(Math.round(this.s[key])) : (+this.s[key]).toFixed(2));
       inp.addEventListener("input", () => { this.set({ [key]: +inp.value }); show(); }); show();
       (this._inputs = this._inputs || []).push(() => { inp.value = this.s[key]; show(); });
     };
@@ -364,6 +379,16 @@ export class Constellation {
       (this._inputs = this._inputs || []).push(show);
     };
     toggle("Comets", "comets"); toggle("Pulse", "pulse"); toggle("Stars", "stars"); toggle("Nebula clouds", "clouds"); toggle("Folder names", "labels"); toggle("Save GPU in background", "saveGpu");
+    slider("Folder depth", "folderDepth", 1, 5, 1);
+    slider("Label size", "labelSize", 0.7, 1.6, 0.1);
+    const nr = row("Note labels"), nseg = mk("nebula-seg", nr);
+    this._nBtns = [["off", "Off"], ["zoom", "Zoom"], ["always", "All"]].map(([mode, label]) => {
+      const b = mk("nebula-segb", nseg, "button");
+      b.textContent = label;
+      b.title = mode === "always" ? "Show visible note titles (up to 150)" : mode === "zoom" ? "Show nearby note titles when zoomed in" : "Show titles only on hover";
+      b.addEventListener("click", () => this.set({ noteLabels: mode }));
+      return [mode, b];
+    });
     const mr = row("Motion"), mseg = mk("nebula-seg", mr);
     this._mBtns = [["auto", "Auto"], ["on", "On"], ["off", "Off"]].map(([m, label]) => { const b = mk("nebula-segb", mseg, "button"); b.textContent = label; b.title = m === "auto" ? "Follow the system's reduced motion setting" : ""; b.addEventListener("click", () => this.set({ motion: m })); return [m, b]; });
     const qr = row("Quality"), seg = mk("nebula-seg", qr);
@@ -389,6 +414,9 @@ export class Constellation {
     this.ringLines.forEach((r) => { r.material.opacity = 0.2 * s.rings; r.visible = s.rings > 0; });
     this.beadPts.geometry.setDrawRange(0, Math.min(MAX_BEADS, Math.round(s.beads))); this.beadPts.visible = s.beads > 0;
     this.dust.visible = !!s.stars; this.clouds.forEach((c) => (c.visible = s.clouds !== false)); this.comets.forEach((c) => (c.line.visible = !!s.comets && s.rings > 0)); this.labelLayer.style.display = s.labels ? "" : "none";
+    this.root.style.setProperty("--nebula-label-scale", s.labelSize);
+    this.noteLabelLayer.style.display = s.noteLabels === "off" ? "none" : "";
+    if (this._nBtns) this._nBtns.forEach(([mode, b]) => b.classList.toggle("is-on", mode === s.noteLabels));
     if (!patch || "quality" in patch) { this.renderer.setPixelRatio(this._ratio(s.quality)); this.resize(); }
     if (this._qBtns) this._qBtns.forEach(([q, b]) => b.classList.toggle("is-on", q === s.quality));
     if (this._mBtns) this._mBtns.forEach(([m, b]) => b.classList.toggle("is-on", m === (s.motion || "auto")));
@@ -464,6 +492,41 @@ export class Constellation {
 
   _project(slot, out) { out.fromArray(this.pos, slot * 3).project(this.camera); return out; }
 
+  _updateNoteLabels(w, h, projected, world) {
+    if (this.s.noteLabels === "off") return;
+    const visible = [];
+    const zoom = this.s.noteLabels === "zoom", cam = this.camera;
+    for (let i = 0; i < this.data.notes.length; i++) {
+      const slot = i + 1;
+      const distance = cam.position.distanceTo(world.fromArray(this.pos, slot * 3));
+      if (zoom && distance > Math.min(70, this.far * 0.55)) continue;
+      this._project(slot, projected);
+      if (Math.abs(projected.x) > 1 || Math.abs(projected.y) > 1 || Math.abs(projected.z) > 1) continue;
+      visible.push({ i, distance, x: (projected.x * 0.5 + 0.5) * w, y: (-projected.y * 0.5 + 0.5) * h });
+    }
+    // Nearest labels win in large vaults, with a bounded number of DOM elements.
+    visible.sort((a, b) => a.distance - b.distance);
+    const keep = new Set(visible.slice(0, 150).map(v => v.i));
+    for (const [i, node] of this.noteLabelNodes) {
+      if (!keep.has(i)) { node.remove(); this.noteLabelNodes.delete(i); }
+    }
+    for (const v of visible.slice(0, 150)) {
+      let node = this.noteLabelNodes.get(v.i);
+      if (!node) {
+        node = this.doc.createElement("button");
+        node.type = "button";
+        node.className = "nebula-note-label";
+        const note = this.data.notes[v.i];
+        node.textContent = note.name;
+        node.title = note.id;
+        node.addEventListener("click", () => this.opts.onOpen && this.opts.onOpen(note.id));
+        this.noteLabelLayer.appendChild(node);
+        this.noteLabelNodes.set(v.i, node);
+      }
+      node.style.transform = "translate(" + v.x + "px," + v.y + "px) translate(-50%,-145%)";
+    }
+  }
+
   _loop(now) {
     if (!this.running) return;
     this.win.requestAnimationFrame(this._loop);
@@ -503,6 +566,7 @@ export class Constellation {
         e.style.transform = `translate(${(tmp.x * 0.5 + 0.5) * w}px,${(-tmp.y * 0.5 + 0.5) * h}px) translate(-50%,-135%)`;
       });
     }
+    this._updateNoteLabels(w, h, tmp, hv);
     const nb = Math.min(MAX_BEADS, Math.round(this.s.beads));
     if (!this.reduced && nb > 0 && this.edges.length) {
       const bp = this.beadPts.geometry.attributes.position.array, P = this.pos, sp = this.s.beadSpeed * dt / 1000;

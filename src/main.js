@@ -1,5 +1,5 @@
 import { Plugin, ItemView, Scope, Platform } from "obsidian";
-import { Constellation } from "./constellation.js";
+import { Constellation, normalizeFolderDepth, folderGroup } from "./constellation.js";
 
 const VIEW = "nebula";
 
@@ -31,16 +31,16 @@ class NebulaView extends ItemView {
     if (this.c && s !== this.built && s === this.seen) this.build();
     this.seen = s;
   }
-  build() {
+  build(resetCamera = false) {
     this.built = this.shape();
     const prev = this.c ? this.c.getView() : null;
     if (this.c) this.c.destroy();
     this.c = null;
     const app = this.app, notes = [], links = [];
+    const depth = normalizeFolderDepth(this.plugin.data.settings.folderDepth);
     for (const f of app.vault.getMarkdownFiles()) {
       if (f.path.startsWith(".")) continue;
-      const i = f.path.indexOf("/");
-      notes.push({ id: f.path, name: f.basename, group: i < 0 ? "Home" : f.path.slice(0, i) });
+      notes.push({ id: f.path, name: f.basename, group: folderGroup(f.path, depth) });
     }
     const rl = app.metadataCache.resolvedLinks;
     for (const a in rl) for (const b in rl[a]) links.push([a, b]);
@@ -48,7 +48,11 @@ class NebulaView extends ItemView {
       this.c = new Constellation(this.contentEl, { notes, links }, {
         settings: this.plugin.data.settings,
         mobile: Platform.isMobile,
-        onSettings: (s) => { this.plugin.data.settings = s; this.plugin.saveData(this.plugin.data); },
+        onSettings: (s) => {
+          this.plugin.data.settings = s;
+          this.plugin.saveData(this.plugin.data);
+          if (normalizeFolderDepth(s.folderDepth) !== depth) this.build(true);
+        },
         onFocus: () => this.plugin.toggleFocus(),
         // Phones and tablets have no split panes, so the note opens in its own tab there.
         onOpen: (path) => { const f = app.vault.getAbstractFileByPath(path); if (f) (Platform.isMobile ? app.workspace.getLeaf("tab") : app.workspace.getLeaf("split", "vertical")).openFile(f); },
@@ -64,7 +68,8 @@ class NebulaView extends ItemView {
         : "It needs WebGL. Turn on Settings → Appearance → Hardware acceleration, restart Obsidian, then run Nebula: Refresh view." });
       return;
     }
-    if (prev) this.c.setView(prev);
+    if (prev && !resetCamera) this.c.setView(prev);
+    else if (prev) this.c.panel.classList.toggle("is-open", !!prev.panel);
     // Phones drop the GPU context when Obsidian goes to the background; rebuild when it comes back instead of staying black.
     const cv = this.c.renderer && this.c.renderer.domElement;
     if (cv) cv.addEventListener("webglcontextrestored", () => this.build(), { once: true });

@@ -4,7 +4,7 @@ A glowing 3D constellation view of your Obsidian vault.
 
 ![Nebula](assets/nebula.png)
 
-Every note is a star. A living star burns at the centre, each top-level folder gets its own tilted orbit ring around it inside faint nebula gas, and every link between notes is drawn as a line of light, with beads of light running along it.
+Every note is a star. A living star burns at the centre, each folder group gets its own tilted orbit ring around it inside faint nebula gas, and every link between notes is drawn as a line of light, with beads of light running along it.
 
 ## Features
 
@@ -13,6 +13,7 @@ Every note is a star. A living star burns at the centre, each top-level folder g
 - Click a folder label to fly to that ring.
 - Focus mode (`F`) hides the sidebars so the view fills the window. `Esc` leaves it.
 - Customize panel: color, glow, node size, link and ring brightness, light beads, spin, comets, pulse, twinkling background stars, nebula clouds, folder names, motion, and render quality.
+- **Fork additions:** Customize → Folder depth (1–5) changes how files are grouped into rings without moving files; Note labels (Off / Zoom / All) shows individual note titles; Label size adjusts both folder and note labels. All shows up to 150 visible note titles, prioritising the closest stars for performance. Click a title to open its note.
 - The view updates itself when notes or links change.
 - The ribbon's orbit button switches between Nebula and the normal graph view.
 

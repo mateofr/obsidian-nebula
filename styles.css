@@ -45,3 +45,10 @@ body.nebula-focus.is-hidden-frameless:not(.is-fullscreen) .nebula-panel { top: c
 .nebula-error span { max-width: 420px; font-size: 13px; line-height: 1.5; color: #8a8a94; }
 /* Narrow panes and phones: the hint sits above the note count instead of on top of it. */
 @container (max-width: 640px) { .nebula-hint { left: 18px; right: 18px; bottom: 36px; } }
+
+/* Customisable labels in the fork. */
+.nebula-label b { font-size: calc(13px * var(--nebula-label-scale, 1)); }
+.nebula-label span { font-size: calc(11px * var(--nebula-label-scale, 1)); }
+.nebula-note-labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.nebula-note-label { position: absolute; left: 0; top: 0; cursor: pointer; pointer-events: auto; border: 0; box-shadow: none; color: #e8e4f5; background: rgba(8, 8, 10, .45); border-radius: 4px; padding: 2px 5px; font-size: calc(11px * var(--nebula-label-scale, 1)); font-weight: 500; text-shadow: 0 0 6px #000; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nebula-note-label:hover { color: #fff; background: rgba(20, 15, 30, .9); }
