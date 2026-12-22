@@ -1,0 +1,52 @@
+name: Build and release Nebula
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    if: github.repository == 'mateofr/obsidian-nebula' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Validate folder grouping and bundle
+        run: |
+          node --check main.js
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { folderGroup, normalizeFolderDepth } from './src/constellation.js';
+          assert.equal(folderGroup('Index.md', 3), 'Home');
+          assert.equal(folderGroup('Library/Physics/Quantum/a.md', 1), 'Library');
+          assert.equal(folderGroup('Library/Physics/Quantum/a.md', 2), 'Library/Physics');
+          assert.equal(folderGroup('Library/Physics/Quantum/a.md', 5), 'Library/Physics/Quantum');
+          assert.equal(normalizeFolderDepth(0), 1);
+          assert.equal(normalizeFolderDepth(9), 5);
+          assert.equal(normalizeFolderDepth(undefined), 1);
+          JS
+      - name: Package
+        run: zip -j nebula.zip main.js manifest.json styles.css
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nebula-plugin
+          path: |
+            main.js
+            manifest.json
+            styles.css
+            nebula.zip
+      - name: Publish fork release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(node -p "require('./manifest.json').version")
+          gh release create "$VERSION" main.js manifest.json styles.css nebula.zip \
+            --target "$GITHUB_SHA" --title "Nebula $VERSION (custom fork)" \
+            --notes "Custom fork: configurable folder depth, note titles and label size. Built from the fork's main branch."
