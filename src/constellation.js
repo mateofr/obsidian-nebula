@@ -153,7 +153,7 @@ export class Constellation {
   // Motion "auto" follows the system's reduced-motion setting (Windows "Animation effects" off, macOS "Reduce motion").
   // Before 0.1.5 that was the only choice, so on those machines Nebula never spun and there was no way to turn it on.
   // Phones and tablets run the bloom pass on a much smaller GPU, so below Max they render at 1.25x at most.
-  _ratio(q) { const r = Math.min(window.devicePixelRatio || 1, QUALITY[q] || 1.75); return this.opts.mobile && q !== "max" ? Math.min(r, 1.25) : r; }
+  _ratio(q) { const r = Math.min(this.win.devicePixelRatio || 1, QUALITY[q] || 1.75); return this.opts.mobile && q !== "max" ? Math.min(r, 1.25) : r; }
   get sysReduced() { return !!(this.mq && this.mq.matches); }
   get reduced() { const m = this.s.motion; return m === "off" || (m !== "on" && this.sysReduced); }
 
@@ -168,7 +168,7 @@ export class Constellation {
   _build() {
     const w = Math.max(this.el.clientWidth, 200), h = Math.max(this.el.clientHeight, 200);
     const r = (this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" }));
-    r.setPixelRatio(this._ratio(this.s.quality)); r.setSize(w, h); r.setClearColor(0x000000, 1);
+    r.setPixelRatio(this._ratio(this.s.quality)); r.setSize(w, h, false); r.setClearColor(0x000000, 1);
     r.toneMapping = THREE.NoToneMapping; this.root.appendChild(r.domElement); r.domElement.className = "nebula-canvas";
     const scene = (this.scene = new THREE.Scene());
     const cam = (this.camera = new THREE.PerspectiveCamera(52, w / h, 0.5, 900));
@@ -417,7 +417,7 @@ export class Constellation {
     this.root.style.setProperty("--nebula-label-scale", s.labelSize);
     this.noteLabelLayer.style.display = s.noteLabels === "off" ? "none" : "";
     if (this._nBtns) this._nBtns.forEach(([mode, b]) => b.classList.toggle("is-on", mode === s.noteLabels));
-    if (!patch || "quality" in patch) { this.renderer.setPixelRatio(this._ratio(s.quality)); this.resize(); }
+    if (!patch || "quality" in patch) this.requestResize();
     if (this._qBtns) this._qBtns.forEach(([q, b]) => b.classList.toggle("is-on", q === s.quality));
     if (this._mBtns) this._mBtns.forEach(([m, b]) => b.classList.toggle("is-on", m === (s.motion || "auto")));
     if (this.hintEl) this.hintEl.textContent = this.reduced && s.motion !== "off" ? HINT_STILL : this.opts.mobile ? HINT_TOUCH : HINT;
@@ -449,18 +449,48 @@ export class Constellation {
     // mouse with no button held. End its drag the same way a pointerup does.
     this._cn = (e) => {
       this._down = null; if (this._ptrs) this._ptrs.clear(); this._multi = false;
+      this.requestResize();
       if (e && e.type === "pointercancel" && this.controls._onPointerUp) { try { this.controls._onPointerUp(e); } catch (err) { /* pointer already released */ } }
     };
     cv.addEventListener("pointercancel", this._cn); this.win.addEventListener("blur", this._cn);
     cv.addEventListener("contextmenu", (e) => e.preventDefault());
     this._mqh = () => this.apply({}); if (this.mq && this.mq.addEventListener) this.mq.addEventListener("change", this._mqh);
-    this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(this.el);
+    // Obsidian tabs can be hidden without hiding the document. ResizeObserver plus the
+    // render-loop visibility check cover those transitions; focus handles alt-tab/minimise.
+    this._resume = () => this.requestResize();
+    this.win.addEventListener("focus", this._resume);
+    this.win.addEventListener("resize", this._resume);
+    this.win.addEventListener("pageshow", this._resume);
+    this.doc.addEventListener("visibilitychange", this._resume);
+    this.ro = new this.win.ResizeObserver(this._resume); this.ro.observe(this.el);
   }
 
-  resize() {
-    const w = Math.max(this.el.clientWidth, 100), h = Math.max(this.el.clientHeight, 100);
-    this.renderer.setSize(w, h); this.composer.setSize(w, h); this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
-    this.uniforms.uScale.value = h * 0.62; this.dustU.uScale.value = h * 0.5; this.controls.handleResize && this.controls.handleResize();
+  requestResize() { this._needsResize = true; }
+
+  isVisible() {
+    return !this.doc.hidden && this.el.isConnected && this.el.clientWidth >= 10 &&
+      this.el.clientHeight >= 10 && (this.el.offsetParent !== null || !!this.opts.force);
+  }
+
+  resize(force = false) {
+    // Never overwrite the last good GPU buffers with the dimensions of a hidden tab.
+    if (!this.isVisible()) { this.requestResize(); return false; }
+    const w = this.el.clientWidth, h = this.el.clientHeight, ratio = this._ratio(this.s.quality);
+    const prev = this._renderSize;
+    if (!force && !this._needsResize && prev && prev.w === w && prev.h === h && prev.ratio === ratio) return true;
+    // setPixelRatio also refreshes the canvas drawing buffer, like the quality button did.
+    // EffectComposer has a separate pixel ratio: keep the bloom targets in sync too.
+    this.renderer.setPixelRatio(ratio);
+    // CSS owns the canvas layout. Writing inline pixel dimensions here can toggle
+    // Obsidian's scrollbars and feed alternating sizes back into ResizeObserver.
+    this.renderer.setSize(w, h, false);
+    if (!prev || prev.ratio !== ratio) this.composer.setPixelRatio(ratio);
+    this.composer.setSize(w, h);
+    this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
+    this.uniforms.uScale.value = h * 0.62; this.dustU.uScale.value = h * 0.5;
+    this.controls.handleResize && this.controls.handleResize();
+    this._renderSize = { w, h, ratio }; this._needsResize = false;
+    return true;
   }
 
   focusSlot(slot) {
@@ -530,7 +560,12 @@ export class Constellation {
   _loop(now) {
     if (!this.running) return;
     this.win.requestAnimationFrame(this._loop);
-    if (this.doc.hidden || !this.el.isConnected || this.el.clientWidth < 10 || (this.el.offsetParent === null && !this.opts.force)) return;
+    if (!this.isVisible()) { this._wasVisible = false; this.requestResize(); return; }
+    const resumed = !this._wasVisible;
+    // Apply after layout, immediately before the first visible frame. The size check
+    // also catches focus-mode transitions and a view moved between displays.
+    this.resize(resumed); this._wasVisible = true;
+    if (resumed) this._last = now;
     // no frame cap: runs at the monitor's refresh. Only throttles when Obsidian is in the background (optional).
     if (this.s.saveGpu && !this.doc.hasFocus() && now - this._last < 66) return;
     const dt = Math.min(100, now - (this._last || now)); this._last = now; this.frames++;
@@ -594,8 +629,14 @@ export class Constellation {
 
   destroy() {
     this.running = false; window.clearTimeout(this._saveT); this.ro && this.ro.disconnect(); this.controls.dispose();
-    this.win.removeEventListener("blur", this._cn); if (this.mq && this.mq.removeEventListener) this.mq.removeEventListener("change", this._mqh);
+    this.win.removeEventListener("blur", this._cn);
+    this.win.removeEventListener("focus", this._resume);
+    this.win.removeEventListener("resize", this._resume);
+    this.win.removeEventListener("pageshow", this._resume);
+    this.doc.removeEventListener("visibilitychange", this._resume);
+    if (this.mq && this.mq.removeEventListener) this.mq.removeEventListener("change", this._mqh);
     this.scene.traverse((o) => { o.geometry && o.geometry.dispose(); if (o.material) { o.material.map && o.material.map.dispose(); o.material.dispose(); } });
     this.composer.dispose && this.composer.dispose(); this.renderer.dispose(); this.root.remove();
   }
 }
+

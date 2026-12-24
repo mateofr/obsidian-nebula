@@ -18,6 +18,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      - name: Validate render recovery
+        run: node --test tests/render-recovery.cjs
       - name: Validate folder grouping and bundle
         run: |
           node --check main.js
@@ -49,4 +51,5 @@ jobs:
           VERSION=$(node -p "require('./manifest.json').version")
           gh release create "$VERSION" main.js manifest.json styles.css nebula.zip \
             --target "$GITHUB_SHA" --title "Nebula $VERSION (custom fork)" \
-            --notes "Custom fork: configurable folder depth, note titles and label size. Built from the fork's main branch."
+            --notes "Fix gray-screen recovery after tab, focus and layout changes; synchronise canvas and bloom sizing. Prevent scrollbar resize feedback and preserve camera and settings."
+

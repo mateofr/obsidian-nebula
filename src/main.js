@@ -74,6 +74,7 @@ class NebulaView extends ItemView {
     const cv = this.c.renderer && this.c.renderer.domElement;
     if (cv) cv.addEventListener("webglcontextrestored", () => this.build(), { once: true });
   }
+  onResize() { if (this.c) this.c.requestResize(); }
   async onClose() { if (this.c) this.c.destroy(); this.c = null; }
 }
 
@@ -111,9 +112,11 @@ export default class Nebula extends Plugin {
     document.body.classList.toggle("nebula-focus", on);
     if (on) { this._ls = !ws.leftSplit.collapsed; this._rs = !ws.rightSplit.collapsed; ws.leftSplit.collapse(); ws.rightSplit.collapse(); }
     else { if (this._ls) ws.leftSplit.expand(); if (this._rs) ws.rightSplit.expand(); }
+    ws.getLeavesOfType(VIEW).forEach((l) => { if (l.view instanceof NebulaView && l.view.c) l.view.c.requestResize(); });
   }
   // Leaves are left in place on unload (Obsidian guideline) so the tab comes back where the user put it after an update.
   // three.js stamps window.__THREE__ on import and warns "Multiple instances" if it is already set,
   // which happens every time the plugin is disabled and enabled again (or updated). Clear it on the way out.
   onunload() { document.body.classList.remove("nebula-focus"); delete window.__THREE__; }
 }
+

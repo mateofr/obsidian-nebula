@@ -1,6 +1,6 @@
 {
   "name": "obsidian-nebula",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "description": "A glowing 3D constellation view of your Obsidian vault.",
   "private": true,
   "license": "MIT",
@@ -12,3 +12,4 @@
     "three": "0.185.1"
   }
 }
+
